@@ -86,6 +86,6 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-         wranglerVersion: "4.169.0"
-         workingDirectory: cloudflare/web
+          wranglerVersion: "4.169.0"
+          workingDirectory: cloudflare/web
           command: deploy --config dist/server/wrangler.json
