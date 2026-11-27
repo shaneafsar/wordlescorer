@@ -32,7 +32,7 @@ export async function pollNotifications(
   for (const notif of notifs.data.notifications) {
     if (notif.reason === 'follow') {
       // Auto-follow back if not already following
-      if (!notif.author.viewer?.followedBy) {
+      if (!notif.author.viewer?.following) {
         if (dryRun) {
           console.log(`[bot:bsky] [DRY RUN] Would follow back ${notif.author.handle}`);
         } else {
@@ -56,8 +56,9 @@ export async function pollNotifications(
     out.push(notif);
   }
 
+  // listNotifications returns newest first; mark seen up to the newest
   const lastSeenAt = notifs.data.notifications.length > 0
-    ? notifs.data.notifications[notifs.data.notifications.length - 1]?.indexedAt
+    ? notifs.data.notifications[0]?.indexedAt
     : undefined;
 
   return { mentions: out, lastSeenAt };
