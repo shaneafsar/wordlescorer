@@ -31,18 +31,7 @@ export async function pollNotifications(
 
   for (const notif of notifs.data.notifications) {
     if (notif.reason === 'follow') {
-      // Auto-follow back if not already following
-      if (!notif.author.viewer?.following) {
-        if (dryRun) {
-          console.log(`[bot:bsky] [DRY RUN] Would follow back ${notif.author.handle}`);
-        } else {
-          try {
-            await agent.follow(notif.author.did);
-          } catch (e) {
-            console.error('[bot:bsky] Failed to follow back:', e);
-          }
-        }
-      }
+      // Follow-back disabled (Nov 27, 2026): purely social, no functional benefit
       continue;
     }
 
