@@ -17,12 +17,29 @@ const cacheReq = new Request(cacheKey);
 let hardest: RecordData | null = null;
 let easiest: RecordData | null = null;
 
-const cached = await cache.match(cacheReq);
+// Prefer the daily snapshot written by the worker cron (bot_state) over a live
+// all-history aggregation. Falls back to Cache API / live query when missing.
+const snapshotRow = await db
+  .prepare('SELECT value FROM bot_state WHERE key = ? AND source = ?')
+  .bind('wordle_records', 'web')
+  .first<{ value: string }>();
+if (snapshotRow?.value) {
+  try {
+    const data = JSON.parse(snapshotRow.value) as { hardest: RecordData; easiest: RecordData };
+    hardest = data.hardest;
+    easiest = data.easiest;
+  } catch {
+    hardest = null;
+    easiest = null;
+  }
+}
+
+const cached = !hardest ? await cache.match(cacheReq) : null;
 if (cached) {
   const data = await cached.json() as { hardest: RecordData; easiest: RecordData };
   hardest = data.hardest;
   easiest = data.easiest;
-} else {
+} else if (!hardest) {
   const result = await db
     .prepare(
       `SELECT wordle_number,

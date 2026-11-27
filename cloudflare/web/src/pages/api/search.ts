@@ -92,9 +92,23 @@ export async function GET({ request }: APIContext) {
   if (wordleNumber) {
     const wn = parseInt(wordleNumber, 10);
     if (!isNaN(wn)) {
-      const wnRange = await db
-        .prepare('SELECT MIN(wordle_number) as min_wn, MAX(wordle_number) as max_wn FROM analyzed_posts')
-        .first<{ min_wn: number; max_wn: number }>();
+      // Cache the observed wordle_number range for 1h; clamp behavior unchanged.
+      const metaCache = await caches.open('search-meta');
+      const rangeReq = new Request('https://cache.local/wn-range-v1');
+      const rangeCached = await metaCache.match(rangeReq);
+      let wnRange: { min_wn: number; max_wn: number } | null = null;
+      if (rangeCached) {
+        wnRange = await rangeCached.json() as { min_wn: number; max_wn: number };
+      } else {
+        wnRange = await db
+          .prepare('SELECT MIN(wordle_number) as min_wn, MAX(wordle_number) as max_wn FROM analyzed_posts')
+          .first<{ min_wn: number; max_wn: number }>();
+        if (wnRange) {
+          await metaCache.put(rangeReq, new Response(JSON.stringify(wnRange), {
+            headers: { 'Cache-Control': 'max-age=3600' },
+          }));
+        }
+      }
       const clampedWn = Math.max(wnRange?.min_wn || 1, Math.min(wnRange?.max_wn || 99999, wn));
       where.push('wordle_number = ?');
       params.push(clampedWn);

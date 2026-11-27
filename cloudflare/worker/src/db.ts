@@ -297,3 +297,85 @@ export async function getTopScorerInfo(db: D1Database, date: Date): Promise<Scor
 
   return top;
 }
+
+// ── Wordle Records snapshot (web display only; never used for bot replies) ──
+
+export interface WordleRecordData {
+  wordleNumber: number;
+  failRate: number;
+  total: number;
+  counts: number[];
+}
+
+export async function computeWordleRecords(
+  db: D1Database
+): Promise<{ hardest: WordleRecordData; easiest: WordleRecordData } | null> {
+  const result = await db
+    .prepare(
+      `SELECT wordle_number,
+              date_key,
+              COUNT(*) as total,
+              SUM(CASE WHEN solved_row = 0 THEN 1 ELSE 0 END) as unsolved
+       FROM global_scores
+       GROUP BY wordle_number, date_key
+       HAVING total >= 1000`
+    )
+    .all();
+
+  let maxRate = -1;
+  let minRate = 2;
+  let hardest: WordleRecordData | null = null;
+  let easiest: WordleRecordData | null = null;
+  let hardestDateKey = '';
+  let easiestDateKey = '';
+
+  for (const r of result.results as any[]) {
+    const rate = r.unsolved / r.total;
+    if (rate > maxRate) {
+      maxRate = rate;
+      hardestDateKey = r.date_key;
+      hardest = { wordleNumber: r.wordle_number, failRate: rate, total: r.total, counts: [] };
+    }
+    if (rate < minRate) {
+      minRate = rate;
+      easiestDateKey = r.date_key;
+      easiest = { wordleNumber: r.wordle_number, failRate: rate, total: r.total, counts: [] };
+    }
+  }
+
+  if (!hardest || !easiest) return null;
+
+  const distQuery = `SELECT solved_row, COUNT(*) as cnt
+                     FROM global_scores
+                     WHERE wordle_number = ? AND date_key = ?
+                     GROUP BY solved_row`;
+
+  const [hardestDist, easiestDist] = await Promise.all([
+    db.prepare(distQuery).bind(hardest.wordleNumber, hardestDateKey).all(),
+    db.prepare(distQuery).bind(easiest.wordleNumber, easiestDateKey).all(),
+  ]);
+
+  function buildCounts(rows: any[]): number[] {
+    const counts = [0, 0, 0, 0, 0, 0, 0]; // index 0=unsolved, 1-6=solved row
+    for (const r of rows) {
+      counts[r.solved_row] = r.cnt;
+    }
+    return counts;
+  }
+
+  hardest.counts = buildCounts(hardestDist.results as any[]);
+  easiest.counts = buildCounts(easiestDist.results as any[]);
+
+  return { hardest, easiest };
+}
+
+/**
+ * Refresh the WordleRecords snapshot the website reads from bot_state.
+ * Only overwrites on successful compute, so a failure keeps the last-good snapshot.
+ */
+export async function refreshWordleRecordsSnapshot(db: D1Database): Promise<boolean> {
+  const records = await computeWordleRecords(db);
+  if (!records) return false;
+  await setBotState(db, 'wordle_records', JSON.stringify(records), 'web');
+  return true;
+}

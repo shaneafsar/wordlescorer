@@ -14,7 +14,7 @@ import {
 import { processWordlePost, processGlobalScoreOnly, type ProcessPostInput } from './process-post';
 import { postDailyTopScore, postDailyGlobalStats } from './daily-post';
 import { stripHtml } from './util';
-import { hasAnalyzedPost, setBotState } from './db';
+import { hasAnalyzedPost, setBotState, refreshWordleRecordsSnapshot } from './db';
 import WordleSource from './shared/enum/WordleSource';
 
 export interface Env {
@@ -482,5 +482,14 @@ export default Sentry.withSentry(
     const res = await stub.fetch(new Request('https://bot/daily'));
     const body = await res.json();
     console.log('[cron] Daily post result:', JSON.stringify(body));
+
+    // Refresh the website's WordleRecords snapshot independently: a failure
+    // here must not affect the daily social posts above.
+    try {
+      const ok = await refreshWordleRecordsSnapshot(env.DB);
+      console.log('[cron] WordleRecords snapshot refreshed:', ok);
+    } catch (e) {
+      console.error('[cron] WordleRecords snapshot refresh failed:', e);
+    }
   },
 } satisfies ExportedHandler<Env>);
