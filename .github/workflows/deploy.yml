@@ -3,6 +3,16 @@ name: Deploy to Cloudflare
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy_worker:
+        description: "Deploy bot worker"
+        type: boolean
+        default: true
+      deploy_site:
+        description: "Deploy web site"
+        type: boolean
+        default: true
 
 jobs:
   changes:
@@ -23,7 +33,7 @@ jobs:
 
   deploy-worker:
     needs: changes
-    if: needs.changes.outputs.worker == 'true'
+    if: needs.changes.outputs.worker == 'true'||inputs.deploy_worker==true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,11 +54,13 @@ jobs:
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID}}
+          wranglerVersion: "4.169.0"
           workingDirectory: cloudflare/worker
 
   deploy-site:
     needs: changes
-    if: needs.changes.outputs.site == 'true'
+    if: needs.changes.outputs.site == 'true' || inputs.deploy_site == true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -73,5 +85,7 @@ jobs:
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          workingDirectory: cloudflare/web
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+         wranglerVersion: "4.169.0"
+         workingDirectory: cloudflare/web
           command: deploy --config dist/server/wrangler.json
