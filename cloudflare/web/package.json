@@ -12,14 +12,14 @@
   },
   "dependencies": {
     "@astrojs/cloudflare": "^13.1.1",
-    "@tailwindcss/forms": "^0.4.0-alpha.2",
-    "@tailwindcss/vite": "^4.2.1",
-    "astro": "^6.0.4",
-    "tailwindcss": "^4.2.1"
+    "astro": "^6.0.4"
   },
   "devDependencies": {
-    "@astrojs/check": "^0.9.7",
+    "@astrojs/check": "^0.9.12",
+    "@tailwindcss/forms": "^0.4.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "tailwindcss": "^4.3.5",
     "typescript": "^5.7.0",
-    "wrangler": "^4.69.0"
+    "wrangler": "^4.169.0"
   }
 }
