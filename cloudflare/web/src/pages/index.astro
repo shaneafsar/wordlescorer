@@ -7,6 +7,7 @@ import ScoreSearch from '../components/ScoreSearch.astro';
 import WordleRecords from '../components/WordleRecords.astro';
 
 import { env } from 'cloudflare:workers';
+import { getSiteCounts } from '../lib/siteCounts';
 
 const title = 'Score My Wordle';
 const db = env.DB;
@@ -104,25 +105,21 @@ if (topScoreRows.results.length > 0 && globalStats.length > 0) {
   topScorerInfo = scorers[0] || null;
 }
 
-// Counts (cached 1h: display-only totals, exact COUNT(*) per render is a full scan)
+// Counts: read the daily snapshot the worker cron writes to bot_state
+// (exact COUNT(*) per render is a full scan). Falls back to live queries
+// when the snapshot is missing.
 let scoredCount = 0;
 let totalUsers = 0;
 {
-  const countsCache = await caches.open('site-counts');
-  const countsReq = new Request('https://cache.local/site-counts-v1');
-  const countsCached = await countsCache.match(countsReq);
-  if (countsCached) {
-    const data = await countsCached.json() as { scoredCount: number; totalUsers: number };
-    scoredCount = data.scoredCount;
-    totalUsers = data.totalUsers;
+  const siteCounts = await getSiteCounts(db);
+  if (siteCounts) {
+    scoredCount = siteCounts.analyzedCount;
+    totalUsers = siteCounts.userCount;
   } else {
     const analyzedCount = await db.prepare('SELECT COUNT(*) as cnt FROM analyzed_posts').first<{ cnt: number }>();
     const userCount = await db.prepare('SELECT COUNT(*) as cnt FROM users').first<{ cnt: number }>();
     scoredCount = analyzedCount?.cnt ?? 0;
     totalUsers = userCount?.cnt ?? 0;
-    await countsCache.put(countsReq, new Response(JSON.stringify({ scoredCount, totalUsers }), {
-      headers: { 'Cache-Control': 'max-age=3600' },
-    }));
   }
 }
 

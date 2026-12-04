@@ -1,5 +1,6 @@
 import type { APIContext } from 'astro';
 import { env } from 'cloudflare:workers';
+import { getSiteCounts } from '../../lib/siteCounts';
 
 const RATE_LIMIT = 30;
 const RATE_WINDOW_SECONDS = 60;
@@ -68,6 +69,10 @@ export async function GET({ request }: APIContext) {
 
   const db = env.DB;
 
+  // Daily snapshot (bot_state) for the unfiltered total and the
+  // wordle_number clamp range; live queries only when it's missing.
+  const siteCounts = await getSiteCounts(db);
+
   const q = url.searchParams.get('q') || '';
   const wordleNumber = url.searchParams.get('wordleNumber') || '';
   const solvedRow = url.searchParams.get('solvedRow') ?? '';
@@ -92,21 +97,26 @@ export async function GET({ request }: APIContext) {
   if (wordleNumber) {
     const wn = parseInt(wordleNumber, 10);
     if (!isNaN(wn)) {
-      // Cache the observed wordle_number range for 1h; clamp behavior unchanged.
-      const metaCache = await caches.open('search-meta');
-      const rangeReq = new Request('https://cache.local/wn-range-v1');
-      const rangeCached = await metaCache.match(rangeReq);
-      let wnRange: { min_wn: number; max_wn: number } | null = null;
-      if (rangeCached) {
-        wnRange = await rangeCached.json() as { min_wn: number; max_wn: number };
-      } else {
-        wnRange = await db
-          .prepare('SELECT MIN(wordle_number) as min_wn, MAX(wordle_number) as max_wn FROM analyzed_posts')
-          .first<{ min_wn: number; max_wn: number }>();
-        if (wnRange) {
-          await metaCache.put(rangeReq, new Response(JSON.stringify(wnRange), {
-            headers: { 'Cache-Control': 'max-age=3600' },
-          }));
+      // Clamp to the observed wordle_number range (snapshot first, then the
+      // 1h Cache API copy, then a live scan). Clamp behavior unchanged.
+      let wnRange: { min_wn: number; max_wn: number } | null = siteCounts
+        ? { min_wn: siteCounts.minWordleNumber, max_wn: siteCounts.maxWordleNumber }
+        : null;
+      if (!wnRange) {
+        const metaCache = await caches.open('search-meta');
+        const rangeReq = new Request('https://cache.local/wn-range-v1');
+        const rangeCached = await metaCache.match(rangeReq);
+        if (rangeCached) {
+          wnRange = await rangeCached.json() as { min_wn: number; max_wn: number };
+        } else {
+          wnRange = await db
+            .prepare('SELECT MIN(wordle_number) as min_wn, MAX(wordle_number) as max_wn FROM analyzed_posts')
+            .first<{ min_wn: number; max_wn: number }>();
+          if (wnRange) {
+            await metaCache.put(rangeReq, new Response(JSON.stringify(wnRange), {
+              headers: { 'Cache-Control': 'max-age=3600' },
+            }));
+          }
         }
       }
       const clampedWn = Math.max(wnRange?.min_wn || 1, Math.min(wnRange?.max_wn || 99999, wn));
@@ -139,12 +149,17 @@ export async function GET({ request }: APIContext) {
 
   const whereClause = where.length > 0 ? 'WHERE ' + where.join(' AND ') : '';
 
-  // Get total count
-  const countResult = await db
-    .prepare(`SELECT COUNT(*) as total FROM analyzed_posts ${whereClause}`)
-    .bind(...params)
-    .first<{ total: number }>();
-  const total = countResult?.total || 0;
+  // Get total count (snapshot for the unfiltered total; filtered counts stay live)
+  let total = 0;
+  if (!whereClause && siteCounts) {
+    total = siteCounts.analyzedCount;
+  } else {
+    const countResult = await db
+      .prepare(`SELECT COUNT(*) as total FROM analyzed_posts ${whereClause}`)
+      .bind(...params)
+      .first<{ total: number }>();
+    total = countResult?.total || 0;
+  }
 
   // Get results
   const results = await db

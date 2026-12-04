@@ -4,22 +4,31 @@ interface Props {
 }
 
 import { env } from 'cloudflare:workers';
+import { getSiteCounts } from '../lib/siteCounts';
 
 const { siteKey } = Astro.props;
 const db = env.DB;
 const pageSize = 20;
 
-const countResult = await db
-  .prepare('SELECT COUNT(*) as total FROM analyzed_posts')
-  .first<{ total: number }>();
-const total = countResult?.total || 0;
-const totalPages = Math.ceil(total / pageSize);
+// Prefer the daily snapshot written by the worker cron (bot_state) over live
+// full-table scans. Falls back to live queries when missing.
+const siteCounts = await getSiteCounts(db);
+let total = siteCounts?.analyzedCount ?? 0;
+let minWordleNumber = siteCounts?.minWordleNumber ?? 1;
+let maxWordleNumber = siteCounts?.maxWordleNumber ?? 99999;
+if (!siteCounts) {
+  const countResult = await db
+    .prepare('SELECT COUNT(*) as total FROM analyzed_posts')
+    .first<{ total: number }>();
+  total = countResult?.total || 0;
 
-const wordleRange = await db
-  .prepare('SELECT MIN(wordle_number) as min_wn, MAX(wordle_number) as max_wn FROM analyzed_posts')
-  .first<{ min_wn: number; max_wn: number }>();
-const minWordleNumber = wordleRange?.min_wn || 1;
-const maxWordleNumber = wordleRange?.max_wn || 99999;
+  const wordleRange = await db
+    .prepare('SELECT MIN(wordle_number) as min_wn, MAX(wordle_number) as max_wn FROM analyzed_posts')
+    .first<{ min_wn: number; max_wn: number }>();
+  minWordleNumber = wordleRange?.min_wn || 1;
+  maxWordleNumber = wordleRange?.max_wn || 99999;
+}
+const totalPages = Math.ceil(total / pageSize);
 
 const results = await db
   .prepare(

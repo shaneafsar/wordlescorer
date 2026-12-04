@@ -14,7 +14,7 @@ import {
 import { processWordlePost, processGlobalScoreOnly, type ProcessPostInput } from './process-post';
 import { postDailyTopScore, postDailyGlobalStats } from './daily-post';
 import { stripHtml } from './util';
-import { hasAnalyzedPost, setBotState, refreshWordleRecordsSnapshot } from './db';
+import { hasAnalyzedPost, setBotState, refreshWordleRecordsSnapshot, refreshSiteCountsSnapshot } from './db';
 import WordleSource from './shared/enum/WordleSource';
 
 export interface Env {
@@ -490,6 +490,13 @@ export default Sentry.withSentry(
       console.log('[cron] WordleRecords snapshot refreshed:', ok);
     } catch (e) {
       console.error('[cron] WordleRecords snapshot refresh failed:', e);
+    }
+
+    try {
+      const ok = await refreshSiteCountsSnapshot(env.DB);
+      console.log('[cron] Site counts snapshot refreshed:', ok);
+    } catch (e) {
+      console.error('[cron] Site counts snapshot refresh failed:', e);
     }
   },
 } satisfies ExportedHandler<Env>);

@@ -379,3 +379,24 @@ export async function refreshWordleRecordsSnapshot(db: D1Database): Promise<bool
   await setBotState(db, 'wordle_records', JSON.stringify(records), 'web');
   return true;
 }
+
+/**
+ * Refresh the site-counts snapshot the website reads from bot_state
+ * (homepage totals + search wordle_number range). Only overwrites on
+ * successful compute, so a failure keeps the last-good snapshot.
+ */
+export async function refreshSiteCountsSnapshot(db: D1Database): Promise<boolean> {
+  const analyzed = await db.prepare('SELECT COUNT(*) as cnt FROM analyzed_posts').first<{ cnt: number }>();
+  const users = await db.prepare('SELECT COUNT(*) as cnt FROM users').first<{ cnt: number }>();
+  const range = await db
+    .prepare('SELECT MIN(wordle_number) as min_wn, MAX(wordle_number) as max_wn FROM analyzed_posts')
+    .first<{ min_wn: number; max_wn: number }>();
+  if (!analyzed || !users || !range) return false;
+  await setBotState(db, 'site_counts', JSON.stringify({
+    analyzedCount: analyzed.cnt,
+    userCount: users.cnt,
+    minWordleNumber: range.min_wn,
+    maxWordleNumber: range.max_wn,
+  }), 'web');
+  return true;
+}
